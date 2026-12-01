@@ -75,6 +75,8 @@ def play(session: Session, route: dict, stop_on_fail: bool = False, max_minutes:
         try:
             if "beat" in step:
                 label = step["beat"]
+                if hasattr(session, "route_beat"):
+                    session.route_beat(label)
                 rlog(step=n, beat=label, status="beat")
                 log(f"[{n}] -- {label}")
             if "do" in step:
@@ -121,6 +123,8 @@ def play(session: Session, route: dict, stop_on_fail: bool = False, max_minutes:
                 status = "fail" if miss else "pass"
                 rlog(step=n, beat=label, status=status, missing=miss, expect=step["expect"])
                 if miss:
+                    if hasattr(session, "goal_missed"):
+                        session.goal_missed(miss)
                     results["failed"].append({"step": n, "beat": label, "missing": miss})
                     log(f"[{n}] expect failed in {label}: {miss}")
                     if stop_on_fail:
@@ -140,16 +144,99 @@ def play(session: Session, route: dict, stop_on_fail: bool = False, max_minutes:
 
 
 def route_findings(ctx) -> None:
-    """Lens: what the route expected at the end of each beat and did not find (the game blocked or broke)."""
+    """Lens: what the route expected in each beat and did not find. One lead per beat (an 'until' timeout and the
+    beat's 'expect' name the same flags). A flag that came true later in the run is a route checked too early, not
+    a broken game (Bernadette pilot, 1 Dec 2026: 145 leads, most of them the bot failing a puzzle)."""
+    first_seen: dict[str, float] = {}
+    for s in ctx.states:
+        fl = s.get("flags") or {}
+        for k, v in (fl.items() if isinstance(fl, dict) else ((k, True) for k in fl)):
+            if v and f"flag {k}" not in first_seen:
+                first_seen[f"flag {k}"] = s.get("t") or 0
+        for it in s.get("inventory") or []:
+            name = it if isinstance(it, str) else (it.get("id") or it.get("name"))
+            if f"item {name}" not in first_seen:
+                first_seen[f"item {name}"] = s.get("t") or 0
+    beats: dict[str, dict] = {}
     for r in ctx.timeline:
         if r.get("type") != "route" or r.get("status") not in ("fail", "timeout"):
             continue
-        what = ", ".join(r.get("missing") or [])
-        ctx.add("progression", area="progression", title=f"{r.get('beat') or 'route'}: {what[:80]} never happened",
-                severity="major", status="lead", beat=r.get("beat"), key=f"route-{r.get('beat')}-{what}",
-                t=r.get("t"), expected=f"after this beat: {what}",
-                actual=(f"waited {r['after_s']:.0f} s; " if r.get("after_s") else "checked at the end of the beat; ")
-                + "not in the game state",
-                fix="Replay the beat from its checkpoint and watch the step before: a trigger that did not fire, a "
-                    "prompt that did not take the press, or a route step that no longer matches the room.",
-                evidence=[f"route step {r.get('step')}"])
+        b = beats.setdefault(r.get("beat") or "route", {"missing": [], "t": r.get("t"), "steps": [], "waited": 0.0})
+        b["missing"] += [m for m in r.get("missing") or [] if m not in b["missing"]]
+        b["steps"].append(r.get("step"))
+        b["waited"] += r.get("after_s") or 0
+    for beat, b in beats.items():
+        late = {m: first_seen[m] for m in b["missing"] if m in first_seen and first_seen[m] > (b["t"] or 0)}
+        never = [m for m in b["missing"] if m not in late]
+        if late:
+            ctx.add("progression", area="progression", title=f"{beat}: route checked too early for {', '.join(late)[:70]}",
+                    severity="polish", status="lead", beat=beat, key=f"route-late-{beat}", t=b["t"],
+                    expected="the route's expectation holds when it is checked",
+                    actual="; ".join(f"{m} came true at {_mmss(t)}" for m, t in late.items()),
+                    fix="Move the expectation later in the route (or wait on it with 'until').",
+                    evidence=[f"route steps {b['steps']}"])
+        if never:
+            ctx.add("progression", area="progression", title=f"{beat}: {', '.join(never)[:80]} never happened",
+                    severity="major", status="lead", beat=beat, key=f"route-{beat}",
+                    t=b["t"], expected=f"in this beat: {', '.join(never)}",
+                    actual=(f"waited {b['waited']:.0f} s; " if b["waited"] else "checked at the end of the beat; ")
+                    + "never in the game state for the rest of the run",
+                    fix="Replay the beat from its checkpoint by hand first: if a player can do it, the route step is "
+                        "wrong (a puzzle the bot cannot solve, a trigger it never reaches); if not, the game blocks it.",
+                    evidence=[f"route steps {b['steps']}"])
+
+
+def _mmss(t) -> str:
+    return "?" if t is None else f"{int(t // 60)}:{int(t % 60):02d}"
+
+
+def coverage_from_timeline(run, spec) -> bool:
+    """Rebuild the spec beats' coverage from the route records of a run (runs recorded before route beats counted
+    as coverage). Changes session.json only when a spec beat named by the route still reads 'not_reached'."""
+    import json
+    from pathlib import Path
+
+    run = Path(run)
+    meta_p = run / "session.json"
+    meta = json.loads(meta_p.read_text(encoding="utf-8"))
+    cov = meta.setdefault("coverage", {})
+    by_label = {}
+    for b in spec.beats():
+        by_label[b.id] = by_label[b.name] = b.id
+    cur, changed = None, False
+    with open(run / "timeline.jsonl", encoding="utf-8") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            typ = r.get("type")
+            if typ == "route" and r.get("status") == "beat":
+                cur = by_label.get(r.get("beat"))
+                if cur:
+                    c = cov.setdefault(cur, {"beat": cur, "mark": "not_reached", "first_t": None, "last_t": None,
+                                             "shortcuts": [], "goal_missed": []})
+                    if c["mark"] == "not_reached":
+                        c["mark"], c["first_t"], changed = "played", r.get("t"), True
+                    c["last_t"] = r.get("t")
+                continue
+            if not cur:
+                continue
+            c = cov[cur]
+            what = None
+            if typ == "cheat":
+                what = f"cheat:{r.get('name')}"
+            elif typ == "action" and (r.get("action") or {}).get("kind") == "goto" and r["action"].get("mode") == "teleport":
+                what = "act:teleport"
+            elif typ == "route" and r.get("status") == "fail":
+                c.setdefault("goal_missed", [])
+                c["goal_missed"] += [m for m in r.get("missing") or [] if m not in c["goal_missed"]]
+                changed = True
+            if what:
+                if what not in c["shortcuts"]:
+                    c["shortcuts"].append(what)
+                if c["mark"] == "played":
+                    c["mark"] = "assisted"
+                changed = True
+    if changed:
+        meta_p.write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
+    return changed

@@ -36,8 +36,10 @@ def merge_detected(run: Path, detected: list[Finding]) -> list[Finding]:
             continue                    # the same bug found twice (two lenses, two moments): keep the first
         was = previous.get(fp)
         # a human or agent decision outranks the detector: rejected/wontfix/fixed stick, and so does a lead verified
-        if was and (was.status in ("rejected", "wontfix", "fixed") or (was.status == "verified" and f.status == "lead")):
-            f.status, f.note = was.status, was.note
+        # (a detector's own "verified" is not a decision: it is re-judged, so a fixed lens can lower it to a lead)
+        decided = was and was.decided
+        if was and (was.status in ("rejected", "wontfix", "fixed") or (was.status == "verified" and f.status == "lead" and decided)):
+            f.status, f.note, f.decided = was.status, was.note, was.decided
         if was:
             f.id = was.id               # keep ids stable so notes and cards that cite F007 stay right
         out[fp] = f
@@ -73,6 +75,8 @@ def update(run: Path, fid: str, **changes) -> Finding:
             for k, v in changes.items():
                 if v is not None:
                     setattr(f, k, v)
+            if changes.get("status") is not None:
+                f.decided = True
             save(run, items)
             return f
     raise KeyError(fid)

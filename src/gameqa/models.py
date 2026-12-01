@@ -36,6 +36,7 @@ class Finding(BaseModel):
     repro: str = ""
     fix: str = ""                     # the proposed fix
     confidence: float = 0.5
+    decided: bool = False                                  # a person or agent set the status (not the detector)
     key: str = ""                     # stable part of the fingerprint (e.g. the string, the widget id)
     note: str = ""                    # the verifier's sentence: what was seen or measured
 
@@ -67,3 +68,4 @@ class BeatCoverage(BaseModel):
     first_t: float | None = None
     last_t: float | None = None
     shortcuts: list[str] = Field(default_factory=list)   # cheats and teleports used while in this beat
+    goal_missed: list[str] = Field(default_factory=list) # route expectations for this beat that never came true

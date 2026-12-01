@@ -1,6 +1,8 @@
 """Lenses that judge the event stream and state samples: numbers, not pictures."""
 from __future__ import annotations
 
+import re
+
 from collections import Counter, defaultdict
 
 from . import Context
@@ -181,19 +183,41 @@ def balance(ctx: Context) -> None:
 
 # ----------------------------------------------------------------- animation (from state samples)
 def animation(ctx: Context) -> None:
-    idle = {"idle", "stand", None, ""}
-    seen = {}
+    """Sliding: moving while the pose is an idle clip. A pose the probe could not name (None) is unknown, not idle:
+    projectiles and pooled props have no animator (Bernadette pilot, 1 Dec 2026: 21 false 'None pose' majors)."""
+    run_s: dict = {}
+    seen: dict = {}
+    unnamed: set = set()
     for s in ctx.states:
+        moving_now = set()
         for ent in (s.get("entities") or []) + ([dict(s["player"], id="player")] if s.get("player") else []):
-            if (ent.get("speed") or 0) > 0.3 and ent.get("anim") in idle:
-                seen.setdefault(ent.get("id"), (s.get("t"), ent))
+            anim = ent.get("anim")
+            if not 0.3 < (ent.get("speed") or 0) <= 15:      # standing, or a teleport/respawn jump between samples
+                continue
+            if not anim:
+                unnamed.add(ent.get("id"))
+                continue
+            if re.search(r"idle|stand", str(anim), re.I):
+                eid = ent.get("id")
+                moving_now.add(eid)
+                run_s[eid] = run_s.get(eid, 0) + 1
+                if run_s[eid] >= 2:                           # two samples in a row, not a blend frame
+                    seen.setdefault(eid, (s.get("t"), ent))
+        for eid in list(run_s):
+            if eid not in moving_now:
+                run_s[eid] = 0
     for eid, (t, ent) in seen.items():
+        # the player and companions are moved by the QA bot (goto), which may bypass the game's own locomotion
+        botty = eid == "player" or ent.get("kind") == "companion"
         ctx.add("animation", area="animation", title=f"{eid} moves in its '{ent.get('anim')}' pose (sliding)",
-                severity="major", status="verified", t=t, key=f"slide-{eid}",
+                severity="major", status="lead" if botty else "verified", t=t, key=f"slide-{eid}",
                 expected="a moving character plays a walk/run animation",
                 actual=f"speed {ent.get('speed')} m/s with animation '{ent.get('anim')}'",
                 fix="Drive the animator's speed parameter from the real velocity, or check the locomotion state transition.",
-                note="state sample from the probe")
+                note="state samples from the probe, two in a row")
+    if unnamed:
+        ctx.not_covered.append(f"animation: {len(unnamed)} moving entities had no readable pose (anim missing in the "
+                               f"probe state), so sliding was not checked for them: {', '.join(sorted(map(str, unnamed))[:6])}")
 
 
 # ----------------------------------------------------------------- performance
@@ -209,23 +233,40 @@ def performance(ctx: Context) -> None:
     by_scene = defaultdict(list)
     for e in stats:
         by_scene[ctx.scene_at(e["t"])].append(e)
+    import json
+    meta = json.loads((ctx.run / "session.json").read_text(encoding="utf-8")) if (ctx.run / "session.json").exists() else {}
+    # a run that recorded video measured the recorder too: its numbers point the way but prove nothing
+    recorded = bool(meta.get("video"))
+    perf_status = "lead" if recorded else "verified"
+    perf_note = "; the run was recording video, so measure again without it" if recorded else ""
+    loading_t = [(s.get("t") or 0) for s in ctx.states if s.get("input_mode") == "loading"]
+
+    def loading_near(t, pad=5.0):
+        return any(abs(t - lt) <= pad for lt in loading_t)
+
     for scene, evs in by_scene.items():
         low = [e for e in evs if min_fps and e["data"].get("fps", 999) < min_fps]
         slow = [e for e in evs if p99_max and e["data"].get("frame_ms_p99", 0) > p99_max]
         if len(low) >= 3:
-            ctx.add("performance", area="performance", title=f"FPS under {min_fps:g} in {scene}", severity="major",
-                    status="verified", t=low[0]["t"], key=f"fps-{scene}",
-                    expected=f">= {min_fps:g} fps", actual=f"{min(e['data']['fps'] for e in low):g} fps for {len(low)} s",
-                    fix="Profile this scene (draw calls, scripts per frame, physics).", note="frame_stats")
+            fps = sorted(e["data"]["fps"] for e in evs if e["data"].get("fps") is not None)
+            share = len(low) / max(1, len(evs))
+            ctx.add("performance", area="performance", title=f"FPS under {min_fps:g} in {scene} {share:.0%} of the time",
+                    severity="major" if share >= 0.25 else "minor", status=perf_status, t=low[0]["t"], key=f"fps-{scene}",
+                    expected=f">= {min_fps:g} fps",
+                    actual=f"median {fps[len(fps) // 2]:g} fps, 5th percentile {fps[len(fps) // 20]:g} fps; "
+                           f"{len(low)} of {len(evs)} one-second samples under the limit",
+                    fix="Profile this scene (draw calls, scripts per frame, physics).", note="frame_stats" + perf_note)
         if len(slow) >= 3:
             ctx.add("performance", area="performance", title=f"Frame-time spikes in {scene}", severity="minor",
-                    status="verified", t=slow[0]["t"], key=f"p99-{scene}",
+                    status=perf_status, t=slow[0]["t"], key=f"p99-{scene}",
                     expected=f"p99 frame time <= {p99_max:g} ms",
                     actual=f"p99 up to {max(e['data']['frame_ms_p99'] for e in slow):g} ms, max "
                            f"{max(e['data'].get('frame_ms_max', 0) for e in slow):g} ms, over {len(slow)} s",
                     fix="Look for per-frame allocations (GC), synchronous loading or a spike-y script in this scene.",
                     note="frame_stats")
-        mem = [(e["t"], e["data"]["mem_mb"]) for e in evs if e["data"].get("mem_mb") is not None]
+        # loading fills memory on purpose: fit only play time, away from any loading overlay
+        mem = [(e["t"], e["data"]["mem_mb"]) for e in evs if e["data"].get("mem_mb") is not None
+               and not loading_near(e["t"]) and "load" not in str(scene).lower()]
         if growth_max and len(mem) >= 10 and mem[-1][0] - mem[0][0] >= 10:
             n = len(mem)
             mt = sum(t for t, _ in mem) / n
@@ -233,7 +274,7 @@ def performance(ctx: Context) -> None:
             slope = sum((t - mt) * (m - mm) for t, m in mem) / max(1e-9, sum((t - mt) ** 2 for t, _ in mem))
             if slope * 60 > growth_max:
                 ctx.add("performance", area="performance", title=f"Memory grows {slope * 60:.0f} MB/min in {scene}",
-                        severity="major", status="verified", t=mem[0][0], key=f"mem-{scene}",
+                        severity="major", status=perf_status, t=mem[0][0], key=f"mem-{scene}",
                         expected=f"<= {growth_max:g} MB/min while playing",
                         actual=f"{mem[0][1]:.0f} -> {mem[-1][1]:.0f} MB in {mem[-1][0] - mem[0][0]:.0f} s",
                         fix="Take two memory snapshots a minute apart in this scene and diff them (leaked objects, "

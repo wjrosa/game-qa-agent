@@ -24,6 +24,11 @@ QUESTIONS = {
         "Does the camera show what matters, or does a foreground object or bad angle cover it?",
         "Do lighting, colour and style match the rest of the game (no stray look from another asset pack)?",
         "Is every effect (hit, pickup, magic, dust) readable and placed on its cause?",
+        # Bernadette pilot, 1 Dec 2026: fresh reviewers passed these as "ok" until asked by name
+        "Read out every prompt and label on screen: are two printed on top of each other, cut off, or hidden by a prop?",
+        "Is any surface see-through that should be solid, or a half-faded wall/sheet lying over the floor or the player?",
+        "Is part of the frame black void, or two different rooms shown at once (a seam across the picture)?",
+        "Is the companion (or anyone who should be with the player) on screen? Who attacks, and is the attacker visible?",
     ],
     "screen": [
         "Is every text fully inside its box, readable at this size, and in the right language?",

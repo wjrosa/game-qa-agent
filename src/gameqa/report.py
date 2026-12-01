@@ -47,12 +47,21 @@ def build(run: Path, extra: dict | None = None) -> dict:
     if reasons:
         md += ["Why:"] + [f"- {r}" for r in reasons[:20]] + ([f"- ... and {len(reasons) - 20} more"] if len(reasons) > 20 else []) + [""]
 
-    md += ["## Coverage", "", "| Beat | How it was covered | Shortcuts used |", "|---|---|---|"]
+    md += ["## Coverage", "", "| Beat | How it was covered | Shortcuts used | Route goal not reached |", "|---|---|---|---|"]
     for beat, c in meta.get("coverage", {}).items():
-        md.append(f"| {beat} | {c['mark']} | {', '.join(sorted(set(c.get('shortcuts', [])))) or '-'} |")
+        md.append(f"| {beat} | {c['mark']} | {', '.join(sorted(set(c.get('shortcuts', [])))) or '-'} | "
+                  f"{', '.join(c.get('goal_missed', [])) or '-'} |")
     md += ["", "`played` = real input and navigation; `assisted` = cheats or teleports were used, so this beat is NOT "
                 "proven to work for players; `skipped` / `not_reached` = not tested.", ""]
-    nc = analysis.get("not_covered", [])
+    nc = list(analysis.get("not_covered", []))
+    unrev = [r for r in reviews if not r.verdict]
+    unseen = [r for r in reviews if r.verdict == "not_seen"]
+    if unrev:
+        nc.append(f"{len(unrev)} review items nobody looked at or listened to yet: "
+                  + ", ".join(sorted({r.kind for r in unrev})))
+    if unseen:
+        nc.append(f"{len(unseen)} review items were too dark, small or far to judge (need a closer take): "
+                  + ", ".join(r.id for r in unseen[:12]))
     md += ["### Not looked at or heard", ""] + ([f"- {x}" for x in nc] or ["- everything the lenses cover was examined"]) + [""]
     gl = analysis.get("generic_limits", [])
     if gl:

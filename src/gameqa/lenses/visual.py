@@ -144,7 +144,8 @@ def visual(ctx: Context) -> None:
         ctx.reviews.append(ReviewItem(id=sid, kind="sheet", file=file, lens="visual", title=f"{beat} strips",
                                       t=ts[i0], t_end=ts[i1], questions=QUESTIONS["sheet"]))
     for p in sorted((ctx.run / "ui").glob("*.json")):
-        shot = next((r.get("shot") for r in ctx.timeline if r.get("type") == "ui_dump" and r.get("file") == f"ui/{p.name}"), None)
+        # the LAST capture of a screen is the settled one (the first may still show a card or a loading overlay)
+        shot = next((r.get("shot") for r in reversed(ctx.timeline) if r.get("type") == "ui_dump" and r.get("file") == f"ui/{p.name}"), None)
         if shot:
             ctx.reviews.append(ReviewItem(id=f"ui-{p.stem}", kind="screen", file=shot, lens="ui",
                                           title=f"UI screen: {p.stem}", questions=QUESTIONS["screen"]))

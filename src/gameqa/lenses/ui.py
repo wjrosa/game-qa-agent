@@ -39,7 +39,9 @@ def ui(ctx: Context) -> None:
                         actual=f"{fpx} px", note="font_px in the widget dump",
                         fix=f"Raise the font to {min_font} px or more (TV/handheld players read from further away).", **common)
             r = w.get("rect")
-            if r and (r[0] < 0 or r[1] < 0 or r[0] + r[2] > 1.001 or r[1] + r[3] > 1.001):
+            # a widget wholly outside the screen is parked there (hidden), not cut off: only a partial overlap is a bug
+            inside = r and r[0] < 1 and r[1] < 1 and r[0] + r[2] > 0 and r[1] + r[3] > 0
+            if inside and (r[0] < 0 or r[1] < 0 or r[0] + r[2] > 1.001 or r[1] + r[3] > 1.001):
                 ctx.add("ui", area="ui", title=f"'{text or wid}' is partly off-screen on {screen}", severity="minor",
                         status="verified", key=f"offscreen-{screen}-{wid}", expected="widgets inside the safe area",
                         actual=f"rect {r}", fix="Anchor it to the safe area.", note="rect in the widget dump", **common)

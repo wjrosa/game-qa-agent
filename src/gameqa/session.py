@@ -68,9 +68,24 @@ class Session:
             cov.mark, cov.first_t = "played", t
         cov.last_t = t
 
+    def route_beat(self, label: str | None, t: float | None = None) -> str | None:
+        """A route step announced a spec beat: it is covered from now on, alongside whatever beat the game reports
+        (games name rooms, specs name story beats; Bernadette pilot 1 Dec 2026 showed every spec beat 'not_reached')."""
+        b = next((b for b in self.spec.beats() if label in (b.id, b.name)), None) if label else None
+        self.current_route_beat = b.id if b else None
+        if b:
+            self._enter_beat(b.id, t if t is not None else self.last_state.get("t"))
+        return self.current_route_beat
+
+    def goal_missed(self, missing: list[str]) -> None:
+        b = getattr(self, "current_route_beat", None)
+        if b and b in self.coverage:
+            self.coverage[b].goal_missed += [m for m in missing if m not in self.coverage[b].goal_missed]
+
     def _shortcut(self, what: str) -> None:
-        beat = self.last_state.get("beat")
-        if beat:
+        for beat in dict.fromkeys([self.last_state.get("beat"), getattr(self, "current_route_beat", None)]):
+            if not beat:
+                continue
             cov = self.coverage.setdefault(beat, BeatCoverage(beat=beat))
             cov.shortcuts.append(what)
             if cov.mark == "played":
@@ -139,10 +154,28 @@ class Session:
 
     def _capture_ui(self, st: dict) -> None:
         """One screenshot + widget dump per UI screen the first time it appears: the UI lens and the reviewer need both."""
-        screen = (st.get("ui") or {}).get("screen")
+        ui_st = st.get("ui") or {}
+        screen = ui_st.get("screen")
+        # wait until the screen has settled: the first frames of a "title" can still be a card over it, and a "hud"
+        # can still be the loading overlay (Bernadette pilot, 1 Dec 2026: both UI shots showed the wrong thing)
+        prev, n = getattr(self, "_screen_streak", (None, 0))
+        n = n + 1 if prev == screen else 1
+        self._screen_streak = (screen, n)
         if not screen or screen in self.screens_seen:
             return
-        self.screens_seen.add(screen)
+        # first sight: capture at once (a screen may be shown only briefly); once it has settled (seen 3 times in a
+        # row, a menu with a focused item, no loading overlay) capture it again, and that take is the one reviewed
+        settled = (n >= 3 and not (st.get("input_mode") == "loading" and screen != "loading")
+                   and not (st.get("input_mode") == "menu" and not ui_st.get("focused") and n < 8))
+        early = getattr(self, "_early_screens", set())
+        self._early_screens = early
+        if screen in early and not settled:
+            return
+        if settled:
+            self.screens_seen.add(screen)
+            early.discard(screen)
+        else:
+            early.add(screen)
         try:
             shot = self.screenshot(f"ui-{screen}")
             ui = self.link.dump_ui() if self.link.can("dump_ui") else None
@@ -150,6 +183,7 @@ class Session:
             self.capture_failures[screen] = self.capture_failures.get(screen, 0) + 1
             if self.capture_failures[screen] < 3:      # retry on a later visit, but never let it slow every step
                 self.screens_seen.discard(screen)
+                early.discard(screen)
             self.log("capture_failed", screen=screen, error=str(e)[:300])
             return
         if ui is not None:

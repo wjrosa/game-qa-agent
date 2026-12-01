@@ -10,6 +10,7 @@ from .lenses import analyze as run_lenses
 
 
 def analyze(run: Path, lenses: list[str] | None = None, spec_path: str | None = None) -> dict:
+    _route_coverage(run, spec_path)
     ctx = run_lenses(run, lenses, spec_path)
     items = fstore.merge_detected(run, ctx.findings)
     reviews = review.merge(run, ctx.reviews)
@@ -25,3 +26,14 @@ def analyze(run: Path, lenses: list[str] | None = None, spec_path: str | None = 
 def full(run: Path, lenses: list[str] | None = None, spec_path: str | None = None) -> dict:
     a = analyze(run, lenses, spec_path)
     return {"analysis": a, "report": report.build(run)}
+
+
+def _route_coverage(run: Path, spec_path: str | None) -> None:
+    """Runs played from a route count the route's beats as coverage (older runs only recorded the game's own beat)."""
+    try:
+        meta = json.loads((run / "session.json").read_text(encoding="utf-8"))
+        from .route import coverage_from_timeline
+        from .spec import load as load_spec
+        coverage_from_timeline(run, load_spec(spec_path or meta.get("spec")))
+    except Exception:
+        pass
