@@ -1,0 +1,115 @@
+[
+ {
+  "id": "s001",
+  "kind": "sheet",
+  "file": "sheets/s001.jpg",
+  "lens": "visual",
+  "title": "hall strips",
+  "t": 0.5,
+  "t_end": 7.0,
+  "questions": [
+   "Is the player visible in every frame, or hidden by a wall, prop, UI or the camera?",
+   "Does anything move without animating (sliding in an idle pose), pop in, vanish, or jitter between frames?",
+   "Is anything floating, sunk into the floor, clipping through walls, doubled, or drawn at a wrong scale?",
+   "Is any placeholder showing: grey boxes, spheres, missing textures, magenta, debug text?",
+   "Does the camera show what matters, or does a foreground object or bad angle cover it?",
+   "Do lighting, colour and style match the rest of the game (no stray look from another asset pack)?",
+   "Is every effect (hit, pickup, magic, dust) readable and placed on its cause?"
+  ],
+  "verdict": null,
+  "note": ""
+ },
+ {
+  "id": "s002",
+  "kind": "sheet",
+  "file": "sheets/s002.jpg",
+  "lens": "visual",
+  "title": "library strips",
+  "t": 7.5,
+  "t_end": 28.5,
+  "questions": [
+   "Is the player visible in every frame, or hidden by a wall, prop, UI or the camera?",
+   "Does anything move without animating (sliding in an idle pose), pop in, vanish, or jitter between frames?",
+   "Is anything floating, sunk into the floor, clipping through walls, doubled, or drawn at a wrong scale?",
+   "Is any placeholder showing: grey boxes, spheres, missing textures, magenta, debug text?",
+   "Does the camera show what matters, or does a foreground object or bad angle cover it?",
+   "Do lighting, colour and style match the rest of the game (no stray look from another asset pack)?",
+   "Is every effect (hit, pickup, magic, dust) readable and placed on its cause?"
+  ],
+  "verdict": null,
+  "note": ""
+ },
+ {
+  "id": "s003",
+  "kind": "sheet",
+  "file": "sheets/s003.jpg",
+  "lens": "visual",
+  "title": "exit strips",
+  "t": 29.0,
+  "t_end": 34.0,
+  "questions": [
+   "Is the player visible in every frame, or hidden by a wall, prop, UI or the camera?",
+   "Does anything move without animating (sliding in an idle pose), pop in, vanish, or jitter between frames?",
+   "Is anything floating, sunk into the floor, clipping through walls, doubled, or drawn at a wrong scale?",
+   "Is any placeholder showing: grey boxes, spheres, missing textures, magenta, debug text?",
+   "Does the camera show what matters, or does a foreground object or bad angle cover it?",
+   "Do lighting, colour and style match the rest of the game (no stray look from another asset pack)?",
+   "Is every effect (hit, pickup, magic, dust) readable and placed on its cause?"
+  ],
+  "verdict": null,
+  "note": ""
+ },
+ {
+  "id": "ui-hud",
+  "kind": "screen",
+  "file": "shots/000001.00_ui-hud.png",
+  "lens": "ui",
+  "title": "UI screen: hud",
+  "t": null,
+  "t_end": null,
+  "questions": [
+   "Is every text fully inside its box, readable at this size, and in the right language?",
+   "Is anything misaligned, overlapping, cut off or off-screen?",
+   "Is it clear which item is focused/selected, and what the main action is?",
+   "Is the style (fonts, colours, icons) consistent with the other screens?",
+   "Would a first-time player know what to do on this screen?"
+  ],
+  "verdict": null,
+  "note": ""
+ },
+ {
+  "id": "ui-title",
+  "kind": "screen",
+  "file": "shots/000000.00_ui-title.png",
+  "lens": "ui",
+  "title": "UI screen: title",
+  "t": null,
+  "t_end": null,
+  "questions": [
+   "Is every text fully inside its box, readable at this size, and in the right language?",
+   "Is anything misaligned, overlapping, cut off or off-screen?",
+   "Is it clear which item is focused/selected, and what the main action is?",
+   "Is the style (fonts, colours, icons) consistent with the other screens?",
+   "Would a first-time player know what to do on this screen?"
+  ],
+  "verdict": null,
+  "note": ""
+ },
+ {
+  "id": "script",
+  "kind": "transcript",
+  "file": "transcript.md",
+  "lens": "narrative",
+  "title": "Script as played (5 lines)",
+  "t": null,
+  "t_end": null,
+  "questions": [
+   "Does any line contradict what happened earlier or a fact in the spec?",
+   "Does each character keep their voice (the spec's notes), and are names spelled the same everywhere?",
+   "Does any prompt or line promise something the game does not do (a mark that is not there, a verb that does nothing)?",
+   "Is the tone right for the audience and the moment? Any line that reads as machine-written, stiff or repetitive?"
+  ],
+  "verdict": null,
+  "note": ""
+ }
+]

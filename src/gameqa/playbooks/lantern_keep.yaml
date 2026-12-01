@@ -1,0 +1,41 @@
+# Game Spec for the built-in sim game (gameqa demo). Also a worked example of every section.
+game: Lantern Keep
+identity:
+  genre: top-down adventure
+  audience: all ages, first-time players
+  tone: cosy mystery
+  platforms: [windows]
+  session_minutes: 5
+
+progression:
+  - id: ch1
+    name: The Keep
+    beats:
+      - {id: title, name: Title screen, objective: start a new game, expected_minutes: 0.5}
+      - {id: hall, name: Entrance hall, objective: meet Tamsin and reach the library, expected_minutes: 1}
+      - {id: library, name: Library, objective: find the key and leave, expected_minutes: 2, requires: [hall]}
+      - {id: exit, name: Courtyard, objective: reach the courtyard (the end), expected_minutes: 0.5, requires: [library]}
+
+mechanics:
+  - id: key_opens_library_door
+    text: Using the library key on the library door opens it
+    when: {event: item, id: key, how: used}
+    then: {event: custom, name: door_opened}
+    within_s: 3
+
+balance: {min_hits_to_die: 4, min_seconds_to_first_hit: 4, max_deaths_per_beat: 2, max_hit_distance: 1.5}
+audio: {target_lufs: -16, max_gameplay_silence_s: 20, sounds_for_events: {damage: hurt, death: death}}
+ui_ux: {min_font_px: 14, every_button_has_action: true, max_seconds_to_first_control: 30}
+text:
+  locales: [en]
+  glossary: [Tamsin, Mira, Lantern Keep]
+  dictionary: [gameqa]
+  forbidden: [TODO, lorem]
+narrative:
+  characters:
+    - {name: Tamsin, role: companion, notes: warm, speaks in short sentences}
+    - {name: Mira, role: player character}
+  facts:
+    - The library key is in the desk drawer
+    - Tamsin waits in the hall and meets the player again in the courtyard
+performance: {target_fps: 60, min_fps: 45, max_frame_ms_p99: 33, max_load_s: 3, max_memory_growth_mb_per_min: 20}

@@ -1,0 +1,43 @@
+[project]
+name = "game-qa-agent"
+version = "0.1.0"
+description = "MCP server that turns an AI agent into a QA team for one game: plays it start to finish, records everything, checks it against how the game should work, and reports what does not fit with proposed fixes."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "IndigoWare" }]
+requires-python = ">=3.11"
+keywords = ["game qa", "playtesting", "mcp", "model context protocol", "game testing", "ai agent", "claude", "unity", "godot"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Games/Entertainment",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+]
+dependencies = [
+    "mcp>=2.3,<3",
+    "pydantic>=2.7",
+    "pillow>=10",
+    "pyyaml>=6",
+    "websockets>=13",
+    "pyspellchecker>=0.8",
+]
+
+[project.urls]
+Homepage = "https://github.com/wjrosa/game-qa-agent"
+Issues = "https://github.com/wjrosa/game-qa-agent/issues"
+
+[project.scripts]
+gameqa = "gameqa.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["uv_build>=0.12.0,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "gameqa"

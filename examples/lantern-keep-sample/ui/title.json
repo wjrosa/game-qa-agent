@@ -1,0 +1,73 @@
+{
+ "screen": "title",
+ "widgets": [
+  {
+   "id": "btn_play",
+   "type": "button",
+   "text": "Play",
+   "rect": [
+    0.42,
+    0.5,
+    0.16,
+    0.06
+   ],
+   "visible": true,
+   "enabled": true,
+   "focused": true,
+   "font_px": 22,
+   "text_overflow": false,
+   "has_action": true
+  },
+  {
+   "id": "btn_options",
+   "type": "button",
+   "text": "Options",
+   "rect": [
+    0.42,
+    0.58,
+    0.16,
+    0.06
+   ],
+   "visible": true,
+   "enabled": true,
+   "focused": false,
+   "font_px": 22,
+   "text_overflow": false,
+   "has_action": false
+  },
+  {
+   "id": "btn_credits",
+   "type": "button",
+   "text": "Credits and acknowledgements",
+   "rect": [
+    0.42,
+    0.66,
+    0.16,
+    0.06
+   ],
+   "visible": true,
+   "enabled": true,
+   "focused": false,
+   "font_px": 22,
+   "text_overflow": true,
+   "has_action": true
+  },
+  {
+   "id": "lbl_legal",
+   "type": "label",
+   "text": "Lantern Keep is a demo game for gameqa.",
+   "rect": [
+    0.3,
+    0.94,
+    0.4,
+    0.03
+   ],
+   "visible": true,
+   "enabled": true,
+   "focused": false,
+   "font_px": 11,
+   "text_overflow": false,
+   "has_action": false
+  }
+ ]
+}

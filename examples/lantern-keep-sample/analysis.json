@@ -1,0 +1,11 @@
+{
+ "findings": 20,
+ "verified": 14,
+ "leads": 6,
+ "review_items": 6,
+ "not_covered": [
+  "audio/SFX/music: no recording with sound was attached, so nothing was heard or measured (only sound EVENTS from the probe were checked)"
+ ],
+ "generic_limits": [],
+ "lenses": "all"
+}

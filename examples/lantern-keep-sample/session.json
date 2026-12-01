@@ -1,0 +1,39 @@
+{
+ "id": "20261201-170244",
+ "game": "Lantern Keep",
+ "spec": "src/gameqa/playbooks/lantern_keep.yaml",
+ "build": "sim-1",
+ "engine": "gameqa-sim",
+ "coverage": {
+  "title": {
+   "beat": "title",
+   "mark": "played",
+   "first_t": 0.0,
+   "last_t": 0.5,
+   "shortcuts": []
+  },
+  "hall": {
+   "beat": "hall",
+   "mark": "played",
+   "first_t": 0.5,
+   "last_t": 1.5,
+   "shortcuts": []
+  },
+  "library": {
+   "beat": "library",
+   "mark": "played",
+   "first_t": 7.5,
+   "last_t": 29.0,
+   "shortcuts": []
+  },
+  "exit": {
+   "beat": "exit",
+   "mark": "played",
+   "first_t": 29.0,
+   "last_t": 34.0,
+   "shortcuts": []
+  }
+ },
+ "frames": 68,
+ "status": "ended"
+}

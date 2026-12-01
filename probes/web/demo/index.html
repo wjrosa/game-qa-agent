@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Three Rooms (GQP demo)</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 14px system-ui, sans-serif; }
+  #wrap { position: relative; width: 800px; margin: 20px auto; }
+  canvas { display: block; background: #222; }
+  #menu { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+  #menu button { font: 13px system-ui, sans-serif; padding: 4px 10px; }
+  p { width: 800px; margin: 8px auto; color: #888; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="800" height="450"></canvas>
+  <div id="menu"><button id="btn_options">Options</button><button id="btn_restart">Restart</button></div>
+</div>
+<p>Arrows or WASD to walk, E to use. A test target for the QA agent: it ships with deliberate bugs (see probes/README.md).
+Open with <code>?gqp</code> to connect the probe.</p>
+<script type="module">
+import { startProbe } from "../gqp-probe.js";
+
+// ---- world ---------------------------------------------------------------------------------------------
+const W = 800, H = 450, ROOM = 800, WORLD = ROOM * 3;
+const DOOR_X = 1580, EXIT_X = 2350;
+const TEXT = {
+  "obj.key": "Find the key", "obj.door": "Open the door", "obj.exit": "Reach the exit",
+  "prompt.key": "Pick up key", "prompt.door": "Opne door",            // BUG 1: misspelled prompt
+  "dlg.locked": "It's locked.", "dlg.win": "You escaped!", "hud.health": "Health",
+  "ui.options": "Options", "ui.restart": "Restart",
+};
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+let s;   // the whole game state, so a checkpoint load is one assignment
+
+function fresh(room = 1, withKey = false) {
+  const x = (room - 1) * ROOM + 60;
+  return {
+    player: { x, y: 225, vx: 0, vy: 0, health: 100, facing: 1 },
+    enemy: { x: 2000, y: 225, alive: true, cooldown: 0, speed: 0 },
+    key: withKey ? null : { x: 520, y: 300 },
+    hasKey: withKey, doorOpen: room >= 3,
+    objectives: { "obj.key": withKey, "obj.door": room >= 3, "obj.exit": false },
+    dialogue: null, dialogueUntil: 0, won: false, god: false, timeScale: 1,
+    lastRoom: room, lastPrompt: null,
+  };
+}
+s = fresh();
+
+// ---- input: the same listeners a player's keyboard feeds --------------------------------------------------
+const down = new Set();
+const CODES = { left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"], up: ["ArrowUp", "KeyW"],
+                down: ["ArrowDown", "KeyS"], interact: ["KeyE"] };
+const held = (c) => CODES[c].some((k) => down.has(k));
+window.addEventListener("keydown", (e) => {
+  down.add(e.code);
+  if (e.code === "KeyE" && !e.repeat) interact();
+});
+window.addEventListener("keyup", (e) => down.delete(e.code));
+
+document.getElementById("btn_restart").addEventListener("click", () => { s = fresh(); probe.emit("input", { control: "ui.restart", consumed: true }); });
+// BUG 2: Options has no action bound. The probe reports the press as not consumed so the UX lens can see it.
+document.getElementById("btn_options").addEventListener("click", () => probe.emit("input", { control: "ui.options", consumed: false }));
+
+// ---- rules -------------------------------------------------------------------------------------------------
+const room = () => Math.min(3, Math.floor(s.player.x / ROOM) + 1);
+const beat = () => (!s.hasKey ? "find_key" : !s.doorOpen ? "open_door" : !s.won ? "reach_exit" : "done");
+
+function nearPrompt() {
+  const p = s.player;
+  if (s.key && Math.hypot(p.x - s.key.x, p.y - s.key.y) < 50) return { id: "key", name: "Key", prompt: TEXT["prompt.key"], x: s.key.x, y: s.key.y };
+  if (!s.doorOpen && Math.abs(p.x - DOOR_X) < 60) return { id: "door", name: "Door", prompt: TEXT["prompt.door"], x: DOOR_X, y: 225 };
+  return null;
+}
+
+function say(key, seconds = 2) {
+  s.dialogue = TEXT[key]; s.dialogueUntil = performance.now() + seconds * 1000;
+  probe.emit("dialogue", { speaker: "", text: TEXT[key], choices: [] });
+}
+
+function interact() {
+  const n = nearPrompt();
+  probe.emit("input", { control: "interact", consumed: !!n });
+  if (!n) return;
+  if (n.id === "key") {
+    s.key = null; s.hasKey = true; beep(880);
+    probe.emit("sound", { name: "pickup", bus: "sfx", source: "key", volume: 0.4 });
+    probe.emit("item", { id: "key", count: 1, how: "pickup" });
+    complete("obj.key");
+  } else if (n.id === "door") {
+    if (!s.hasKey) return say("dlg.locked");
+    s.doorOpen = true; beep(440);
+    probe.emit("sound", { name: "door_open", bus: "sfx", source: "door", volume: 0.5 });
+    console.error("missing sprite: door_open.png");   // BUG 3: an asset error in the log on every door open
+    complete("obj.door");
+  }
+}
+
+function complete(id) {
+  if (s.objectives[id]) return;
+  const before = beat();
+  s.objectives[id] = true;
+  probe.emit("objective", { id, text: TEXT[id], done: true });
+  if (beat() !== before) probe.emit("beat_changed", { from: before, to: beat() });
+}
+
+function step(dt) {
+  const p = s.player, e = s.enemy;
+  const sp = 160;
+  p.vx = (held("right") - held("left")) * sp;
+  p.vy = (held("down") - held("up")) * sp;
+  if (p.vx) p.facing = Math.sign(p.vx);
+  p.x += p.vx * dt; p.y += p.vy * dt;
+  p.y = Math.max(60, Math.min(H - 30, p.y));
+  p.x = Math.max(20, Math.min(WORLD - 20, p.x));
+  if (!s.doorOpen && p.x > DOOR_X - 22) p.x = DOOR_X - 22;   // the door is a wall until opened
+
+  if (room() !== s.lastRoom) {
+    probe.emit("scene_changed", { from: "room" + s.lastRoom, to: "room" + room(), load_s: 0 });
+    s.lastRoom = room();
+  }
+  const n = nearPrompt();
+  if (n && n.prompt !== s.lastPrompt) probe.emit("text_shown", { text: n.prompt, where: "prompt", key: n.id === "key" ? "prompt.key" : "prompt.door" });
+  s.lastPrompt = n ? n.prompt : null;
+
+  // Enemy: chases in room 3.
+  e.speed = 0;
+  if (e.alive && room() === 3) {
+    const d = Math.hypot(p.x - e.x, p.y - e.y);
+    if (d > 28) { e.x += (p.x - e.x) / d * 70 * dt; e.y += (p.y - e.y) / d * 70 * dt; e.speed = 70; }
+    e.cooldown -= dt;
+    // BUG 4: hits from 70 px while the squares touch at 28 px: "hurt from across the room".
+    if (d < 70 && e.cooldown <= 0) {
+      e.cooldown = 1;
+      if (!s.god) p.health -= 10;
+      // BUG 5: no hurt sound is played (pickup and door have one).
+      probe.emit("damage", { target: "player", amount: s.god ? 0 : 10, source: "slime", distance: +(d / 40).toFixed(2), health_after: p.health });
+      if (p.health <= 0) {
+        probe.emit("death", { target: "player", cause: "slime" });
+        Object.assign(p, { x: 2 * ROOM + 60, y: 225, health: 100 });
+        Object.assign(e, { x: 2000, y: 225 });
+      }
+    }
+  }
+  if (!s.won && p.x >= EXIT_X) { s.won = true; complete("obj.exit"); say("dlg.win", 5); }
+  if (s.dialogue && performance.now() > s.dialogueUntil) s.dialogue = null;
+}
+
+// ---- drawing -----------------------------------------------------------------------------------------------
+function draw() {
+  const p = s.player, cam = Math.max(0, Math.min(WORLD - W, p.x - W / 2));
+  ctx.fillStyle = "#1d2330"; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.translate(-cam, 0);
+  for (let r = 0; r < 3; r++) {
+    ctx.fillStyle = ["#24303f", "#2c2a3d", "#33283a"][r]; ctx.fillRect(r * ROOM, 40, ROOM, H - 50);
+    ctx.fillStyle = "#555"; ctx.fillText("Room " + (r + 1), r * ROOM + 20, 60);
+  }
+  if (s.key) { ctx.fillStyle = "#f2c94c"; ctx.fillRect(s.key.x - 6, s.key.y - 6, 12, 12); }
+  if (!s.doorOpen) { ctx.fillStyle = "#8b5a2b"; ctx.fillRect(DOOR_X - 10, 40, 20, H - 50); }
+  ctx.fillStyle = "#2ecc71"; ctx.fillRect(EXIT_X, 180, 30, 90);
+  if (s.enemy.alive) { ctx.fillStyle = "#e74c3c"; ctx.fillRect(s.enemy.x - 14, s.enemy.y - 14, 28, 28); }
+  ctx.fillStyle = "#4aa3ff"; ctx.fillRect(p.x - 14, p.y - 14, 28, 28);
+  const n = nearPrompt();
+  if (n) { ctx.fillStyle = "#fff"; ctx.font = "16px system-ui"; ctx.fillText("[E] " + n.prompt, n.x - 40, n.y - 30); }
+  ctx.restore();
+
+  ctx.font = "14px system-ui";
+  ctx.fillStyle = "#000a"; ctx.fillRect(10, 10, 180, 20);
+  ctx.fillStyle = "#c0392b"; ctx.fillRect(10, 10, 180 * Math.max(0, p.health) / 100, 20);
+  ctx.fillStyle = "#fff"; ctx.fillText(`${TEXT["hud.health"]} ${p.health}`, 16, 25);
+  let y = 410;
+  for (const [id, done] of Object.entries(s.objectives)) { ctx.fillStyle = done ? "#7f8c8d" : "#ecf0f1"; ctx.fillText((done ? "[x] " : "[ ] ") + TEXT[id], 12, y); y += 16; }
+  if (s.dialogue) { ctx.fillStyle = "#000c"; ctx.fillRect(200, 330, 400, 40); ctx.fillStyle = "#fff"; ctx.font = "18px system-ui"; ctx.fillText(s.dialogue, 220, 356); }
+}
+
+let last = performance.now();
+function loop(ts) {
+  const dt = Math.min(0.05, (ts - last) / 1000) * s.timeScale; last = ts;
+  step(dt); draw();
+  requestAnimationFrame(loop);
+}
+
+let audio;
+function beep(freq) {
+  try {
+    audio = audio || new AudioContext();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = freq; g.gain.value = 0.08; o.connect(g).connect(audio.destination);
+    o.start(); o.stop(audio.currentTime + 0.12);
+  } catch { /* autoplay policy: the event is still emitted */ }
+}
+
+// ---- probe hooks: what the QA agent reads and drives --------------------------------------------------------
+const toWorld = (x, y) => [+(x / 40).toFixed(2), +(y / 40).toFixed(2), 0];   // 40 px = 1 m; 2D games send z = 0
+const ENTITY_POS = () => ({ key: s.key, door: { x: DOOR_X, y: 225 }, exit: { x: EXIT_X + 15, y: 225 },
+                            slime: s.enemy, room1: { x: 60, y: 225 }, room2: { x: ROOM + 60, y: 225 }, room3: { x: 2 * ROOM + 60, y: 225 } });
+
+const hooks = {
+  getState() {
+    const p = s.player, e = s.enemy, n = nearPrompt();
+    const moving = p.vx || p.vy;
+    return {
+      scene: "room" + room(), beat: beat(),
+      player: { pos: toWorld(p.x, p.y), facing: [p.facing, 0, 0], health: p.health, health_max: 100,
+                anim: moving ? "walk" : "idle", speed: moving ? 4 : 0, grounded: true },
+      entities: e.alive ? [{ id: "slime", kind: "enemy", name: "Slime", pos: toWorld(e.x, e.y),
+        distance: +(Math.hypot(p.x - e.x, p.y - e.y) / 40).toFixed(2),
+        anim: "idle",                                   // BUG 6: the slime slides while its animation stays idle
+        speed: +(e.speed / 40).toFixed(2), visible_on_screen: Math.abs(e.x - p.x) < W / 2, state: e.speed ? "chase" : "idle" }] : [],
+      interactables: [
+        ...(s.key ? [{ id: "key", name: "Key", prompt: TEXT["prompt.key"], distance: +(Math.hypot(p.x - s.key.x, p.y - s.key.y) / 40).toFixed(2), reachable: true }] : []),
+        ...(!s.doorOpen ? [{ id: "door", name: "Door", prompt: TEXT["prompt.door"], distance: +(Math.abs(p.x - DOOR_X) / 40).toFixed(2), reachable: true }] : []),
+      ],
+      objectives: Object.entries(s.objectives).map(([id, done]) => ({ id, text: TEXT[id], done })),
+      dialogue: s.dialogue ? { speaker: "", text: s.dialogue, choices: [] } : null,
+      ui: { screen: "hud", focused: null, prompt: n ? n.prompt : null },
+      inventory: s.hasKey && !s.doorOpen ? [{ id: "key", name: "Key", count: 1 }] : [],
+      flags: { door_open: s.doorOpen, won: s.won },
+    };
+  },
+
+  // goto/interact walk with the real keys; teleport is a declared shortcut.
+  async act(a, input) {
+    if (a.kind === "goto" || a.kind === "interact") {
+      const t = a.pos ? { x: a.pos[0] * 40, y: a.pos[1] * 40 } : ENTITY_POS()[a.target];
+      if (!t) return { accepted: false, reason: `unknown target '${a.target}'` };
+      if (a.kind === "goto" && a.mode === "teleport") { s.player.x = t.x; s.player.y = t.y; return { accepted: true, shortcut: "teleport" }; }
+      const reach = a.kind === "interact" ? 40 : 12;
+      const deadline = performance.now() + 20000;
+      while (Math.hypot(s.player.x - t.x, s.player.y - t.y) > reach && performance.now() < deadline) {
+        const dx = t.x - s.player.x, dy = t.y - s.player.y, keys = [];
+        if (Math.abs(dx) > 6) keys.push(dx > 0 ? { key: "ArrowRight", code: "ArrowRight" } : { key: "ArrowLeft", code: "ArrowLeft" });
+        if (Math.abs(dy) > 6) keys.push(dy > 0 ? { key: "ArrowDown", code: "ArrowDown" } : { key: "ArrowUp", code: "ArrowUp" });
+        if (!keys.length) break;
+        const before = Math.hypot(dx, dy);
+        await input.hold(keys, 0.1);
+        if (before - Math.hypot(t.x - s.player.x, t.y - s.player.y) < 0.5) return { accepted: false, reason: "blocked on the way", blocked_at: toWorld(s.player.x, s.player.y) };
+      }
+      if (Math.hypot(s.player.x - t.x, s.player.y - t.y) > reach + 6) return { accepted: false, reason: "did not arrive in 20 s" };
+      if (a.kind === "interact") await input.hold([{ key: "e", code: "KeyE" }], 0.05);
+      return { accepted: true };
+    }
+    if (a.kind === "choose") return { accepted: false, reason: "no choice is open" };
+    return undefined;   // press, move, pointer, type, wait: the probe's raw input
+  },
+
+  cheat(name, args) {
+    switch (name) {
+      case "god": s.god = args.on !== false; return { ok: true };
+      case "teleport": return hooks.act({ kind: "goto", mode: "teleport", target: args.target, pos: args.pos }).then((r) => ({ ok: r.accepted, detail: r.reason }));
+      case "give": if (args.item === "key") { s.key = null; s.hasKey = true; return { ok: true }; } return { ok: false, detail: "unknown item" };
+      case "set_flag": if (args.name === "door_open") { s.doorOpen = !!args.value; return { ok: true }; } return { ok: false, detail: "unknown flag" };
+      case "time_scale": s.timeScale = +args.value || 1; return { ok: true };
+      case "kill": if (args.target === "slime") { s.enemy.alive = false; return { ok: true }; } return { ok: false, detail: "unknown target" };
+      case "skip_beat": { const b = beat(); if (b === "find_key") { s.key = null; s.hasKey = true; complete("obj.key"); } else if (b === "open_door") { s.doorOpen = true; complete("obj.door"); } else if (b === "reach_exit") { s.player.x = EXIT_X; } return { ok: true, detail: "skipped " + b }; }
+      default: return { ok: false, detail: "unknown cheat " + name };
+    }
+  },
+
+  dumpText: () => Object.entries(TEXT).map(([key, text]) => ({ key, text, locale: "en", context: key.split(".")[0] })),
+
+  dumpUi() {
+    const c = canvas.getBoundingClientRect();
+    const rect = (r) => [+((r.left - c.left) / c.width).toFixed(3), +((r.top - c.top) / c.height).toFixed(3), +(r.width / c.width).toFixed(3), +(r.height / c.height).toFixed(3)];
+    const dom = (id, action) => { const el = document.getElementById(id); const r = el.getBoundingClientRect();
+      return { id, type: "button", text: el.textContent, rect: rect(r), visible: r.width > 0, enabled: !el.disabled,
+               focused: document.activeElement === el, font_px: parseFloat(getComputedStyle(el).fontSize),
+               text_overflow: el.scrollWidth > el.clientWidth, has_action: action }; };
+    const n = nearPrompt();
+    return { screen: "hud", widgets: [
+      dom("btn_options", false), dom("btn_restart", true),
+      { id: "hud_health", type: "label", text: `${TEXT["hud.health"]} ${s.player.health}`, rect: [0.0125, 0.022, 0.225, 0.044], visible: true, enabled: true, focused: false, font_px: 14, text_overflow: false, has_action: false },
+      ...(n ? [{ id: "prompt", type: "label", text: "[E] " + n.prompt, rect: null, visible: true, enabled: true, focused: false, font_px: 16, text_overflow: false, has_action: false }] : []),
+    ] };
+  },
+
+  checkpoints: () => [ { id: "room1", name: "Start", beat: "find_key" }, { id: "room2", name: "Before the door", beat: "open_door" },
+                       { id: "room3", name: "Slime room", beat: "reach_exit" } ],
+  load(id) { const r = { room1: 1, room2: 2, room3: 3 }[id]; if (!r) return { ok: false }; s = fresh(r, r >= 2); return { ok: true }; },
+};
+
+const probe = startProbe({
+  canvas, hooks, game: "Three Rooms (GQP demo)", build: "0.1.0", engine: "canvas2d",
+  controls: { left: "ArrowLeft", right: "ArrowRight", up: "ArrowUp", down: "ArrowDown", interact: "e",
+              confirm: "Enter", pause: "Escape" },
+});
+window.__gqp = probe;   // for poking at it from the devtools console
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

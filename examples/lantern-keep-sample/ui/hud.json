@@ -1,0 +1,22 @@
+{
+ "screen": "hud",
+ "widgets": [
+  {
+   "id": "lbl_coins",
+   "type": "label",
+   "text": "{0} coins",
+   "rect": [
+    0.02,
+    0.02,
+    0.12,
+    0.04
+   ],
+   "visible": true,
+   "enabled": true,
+   "focused": false,
+   "font_px": 18,
+   "text_overflow": false,
+   "has_action": false
+  }
+ ]
+}

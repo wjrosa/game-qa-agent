@@ -1,0 +1,10 @@
+{
+  "name": "com.gameqa.probe",
+  "version": "0.0.1",
+  "displayName": "Game QA Probe (GQP)",
+  "description": "In-game probe for the game-qa-agent: serves the Game QA Protocol (state as text, actions, cheats, events, screenshots) over a local WebSocket when the game is started with -gqp. DRAFT: not yet compiled in a project.",
+  "unity": "2021.3",
+  "license": "MIT",
+  "keywords": ["qa", "testing", "agent", "mcp", "playtest"],
+  "author": { "name": "IndigoWare" }
+}

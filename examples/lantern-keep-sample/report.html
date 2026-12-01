@@ -1,0 +1,94 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>QA report: Lantern Keep</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#222}
+.gate{display:inline-block;padding:.2rem .8rem;border-radius:4px;color:#fff;background:#c62828;font-weight:600}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:.3rem;text-align:left;vertical-align:top}
+article{border:1px solid #ddd;border-radius:6px;padding:.6rem 1rem;margin:.8rem 0}.sev{color:#fff;border-radius:3px;padding:0 .4rem;font-size:.8em}
+.meta{color:#666;margin:.2rem 0}dt{font-weight:600}dd{margin:0 0 .4rem 0}img{max-width:100%}
+@media (prefers-color-scheme:dark){body{background:#161616;color:#ddd}article,td,th{border-color:#333}.meta{color:#999}}</style>
+<h1>QA report: Lantern Keep</h1><p>Build sim-1 · session 20261201-170244 · <span class=gate>FAIL</span></p>
+<ul><li>F007 major: rat moves in its &#x27;idle&#x27; pose (sliding)</li><li>F004 major: Player dies in 3 hits in library</li><li>F002 major: Rule broken: Using the library key on the library door opens it</li><li>F010 major: Memory grows 109 MB/min in library</li><li>F008 major: FPS under 45 in library</li><li>F001 major: Exception: NullReferenceException: DrawerAnim.Play()</li><li>F018 major: Unfilled placeholder or raw key: &quot;{0} coins&quot;</li><li>F013 major: Button &#x27;Options&#x27; on title does nothing</li></ul>
+<h2>Coverage</h2><table><tr><th>Beat</th><th>Covered</th><th>Shortcuts</th></tr><tr><td>title</td><td>played</td><td></td></tr><tr><td>hall</td><td>played</td><td></td></tr><tr><td>library</td><td>played</td><td></td></tr><tr><td>exit</td><td>played</td><td></td></tr></table>
+<h3>Not looked at or heard</h3><ul><li>audio/SFX/music: no recording with sound was attached, so nothing was heard or measured (only sound EVENTS from the probe were checked)</li></ul>
+<h2>Findings</h2><article><h3><span class=sev style="background:#e65100">major</span> F007 rat moves in its &#x27;idle&#x27; pose (sliding)</h3>
+<p class=meta>animation · verified · library 0:08</p>
+<dl><dt>Expected</dt><dd>a moving character plays a walk/run animation</dd><dt>Actual</dt><dd>speed 1.2 m/s with animation &#x27;idle&#x27;</dd>
+<dt>Proposed fix</dt><dd>Drive the animator&#x27;s speed parameter from the real velocity, or check the locomotion state transition.</dd></dl>
+</article><article><h3><span class=sev style="background:#e65100">major</span> F004 Player dies in 3 hits in library</h3>
+<p class=meta>balance · verified · library </p>
+<dl><dt>Expected</dt><dd>at least 4 hits to die</dd><dt>Actual</dt><dd>died after 3 hits</dd>
+<dt>Proposed fix</dt><dd>Lower enemy damage, raise player health, or add healing/invulnerability frames before this beat.</dd></dl>
+</article><article><h3><span class=sev style="background:#e65100">major</span> F006 rat hits the player from 4.0 m</h3>
+<p class=meta>mechanics · lead · library 0:13</p>
+<dl><dt>Expected</dt><dd>melee hits land within 1.5 m (unless rat is ranged)</dd><dt>Actual</dt><dd>2 hit(s) at up to 4.0 m</dd>
+<dt>Proposed fix</dt><dd>Check rat&#x27;s attack range against its reach and animation; feels like being hit by nothing.</dd></dl>
+</article><article><h3><span class=sev style="background:#e65100">major</span> F002 Rule broken: Using the library key on the library door opens it</h3>
+<p class=meta>mechanics · verified · library 0:25</p>
+<dl><dt>Expected</dt><dd>{&#x27;event&#x27;: &#x27;custom&#x27;, &#x27;name&#x27;: &#x27;door_opened&#x27;} within 3 s of {&#x27;event&#x27;: &#x27;item&#x27;, &#x27;id&#x27;: &#x27;key&#x27;, &#x27;how&#x27;: &#x27;used&#x27;}</dd><dt>Actual</dt><dd>at 0:25 the cause happened and the effect did not follow</dd>
+<dt>Proposed fix</dt><dd>Trace the handler that should produce custom {&#x27;name&#x27;: &#x27;door_opened&#x27;} after the cause.</dd></dl><ul><li>cause event: {&#x27;type&#x27;: &#x27;event&#x27;, &#x27;wall&#x27;: 0.345, &#x27;event&#x27;: &#x27;item&#x27;, &#x27;t&#x27;: 25.0, &#x27;frame&#x27;: 1500, &#x27;data&#x27;: {&#x27;id&#x27;: &#x27;key&#x27;, &#x27;count&#x27;: 1, &#x27;how&#x27;: &#x27;used&#x27;}}</li></ul>
+</article><article><h3><span class=sev style="background:#e65100">major</span> F010 Memory grows 109 MB/min in library</h3>
+<p class=meta>performance · verified · library 0:08</p>
+<dl><dt>Expected</dt><dd>&lt;= 20 MB/min while playing</dd><dt>Actual</dt><dd>410 -&gt; 443 MB in 20 s</dd>
+<dt>Proposed fix</dt><dd>Take two memory snapshots a minute apart in this scene and diff them (leaked objects, textures or pooled items never returned).</dd></dl>
+</article><article><h3><span class=sev style="background:#e65100">major</span> F008 FPS under 45 in library</h3>
+<p class=meta>performance · verified · library 0:12</p>
+<dl><dt>Expected</dt><dd>&gt;= 45 fps</dd><dt>Actual</dt><dd>38 fps for 17 s</dd>
+<dt>Proposed fix</dt><dd>Profile this scene (draw calls, scripts per frame, physics).</dd></dl>
+</article><article><h3><span class=sev style="background:#e65100">major</span> F001 Exception: NullReferenceException: DrawerAnim.Play()</h3>
+<p class=meta>stability · verified · library 0:15</p>
+<dl><dt>Expected</dt><dd>no errors or exceptions during normal play</dd><dt>Actual</dt><dd>logged 1 time(s), first at 0:15</dd>
+<dt>Proposed fix</dt><dd>Fix the code at the top of the stack; an exception during play often leaves an animation, a sound or a state change undone even when the game seems to continue.</dd></dl><ul><li>stack: DrawerAnim.Play () at Drawer.cs:41</li></ul>
+</article><article><h3><span class=sev style="background:#e65100">major</span> F018 Unfilled placeholder or raw key: &quot;{0} coins&quot;</h3>
+<p class=meta>text · verified ·  </p>
+<dl><dt>Expected</dt><dd>players see finished text</dd><dt>Actual</dt><dd>a format token or string key reaches the screen</dd>
+<dt>Proposed fix</dt><dd>Format the string before display (pass the value) or add the missing translation.</dd></dl><ul><li>hud: &quot;{0} coins&quot;</li><li>key hud.coins</li></ul>
+</article><article><h3><span class=sev style="background:#e65100">major</span> F013 Button &#x27;Options&#x27; on title does nothing</h3>
+<p class=meta>ui · verified · title 0:00</p>
+<dl><dt>Expected</dt><dd>every visible button does something</dd><dt>Actual</dt><dd>the button is bound to no action</dd>
+<dt>Proposed fix</dt><dd>Bind &#x27;btn_options&#x27; to its handler, or hide/disable it until the feature exists.</dd></dl><ul><li>ui/title.json: btn_options</li></ul>
+</article><article><h3><span class=sev style="background:#e65100">major</span> F020 Magenta on screen (missing shader or placeholder)</h3>
+<p class=meta>visual · lead · exit 0:30</p>
+<dl><dt>Expected</dt><dd>no missing-material colour</dd><dt>Actual</dt><dd>4.2 % of the frame is pure magenta</dd>
+<dt>Proposed fix</dt><dd>Find the object with the missing material/shader in this scene (often a shader not in the build).</dd></dl><ul><li>frames/f_000060_000030.00.png</li></ul>
+<img src="frames/f_000060_000030.00.png" alt=""></article><article><h3><span class=sev style="background:#f9a825">minor</span> F015 11 px text on title: &#x27;Lantern Keep is a demo game for gameqa.&#x27;</h3>
+<p class=meta>accessibility · verified · title 0:00</p>
+<dl><dt>Expected</dt><dd>text at least 14 px</dd><dt>Actual</dt><dd>11 px</dd>
+<dt>Proposed fix</dt><dd>Raise the font to 14 px or more (TV/handheld players read from further away).</dd></dl><ul><li>ui/title.json: lbl_legal</li></ul>
+</article><article><h3><span class=sev style="background:#f9a825">minor</span> F005 Hit 2.0 s after arriving in library</h3>
+<p class=meta>challenge · verified · library 0:13</p>
+<dl><dt>Expected</dt><dd>at least 4 s to see the room before the first hit</dd><dt>Actual</dt><dd>rat hit 2.0 s after the load</dd>
+<dt>Proposed fix</dt><dd>Move the enemy&#x27;s spawn or delay its aggro until the player has seen it.</dd></dl>
+</article><article><h3><span class=sev style="background:#f9a825">minor</span> F016 &#x27;Tamsen&#x27; looks like a misspelling of &#x27;Tamsin&#x27;</h3>
+<p class=meta>consistency · lead ·  </p>
+<dl><dt>Expected</dt><dd>glossary spelling &#x27;Tamsin&#x27;</dd><dt>Actual</dt><dd>&#x27;Tamsen&#x27; in &quot;Tamsen, careful! Something moves between the shelves.&quot;</dd>
+<dt>Proposed fix</dt><dd>Replace &#x27;Tamsen&#x27; with &#x27;Tamsin&#x27;.</dd></dl><ul><li>dialogue Mira: &quot;Tamsen, careful! Something moves between the shelves.&quot;</li><li>key library.warn</li></ul>
+</article><article><h3><span class=sev style="background:#f9a825">minor</span> F011 Loading library takes 4 s</h3>
+<p class=meta>performance · verified · library 0:07</p>
+<dl><dt>Expected</dt><dd>&lt;= 3 s</dd><dt>Actual</dt><dd>4.0 s</dd>
+<dt>Proposed fix</dt><dd>Stream or preload the scene.</dd></dl>
+</article><article><h3><span class=sev style="background:#f9a825">minor</span> F009 Frame-time spikes in library</h3>
+<p class=meta>performance · verified · library 0:12</p>
+<dl><dt>Expected</dt><dd>p99 frame time &lt;= 33 ms</dd><dt>Actual</dt><dd>p99 up to 80 ms, max 140 ms, over 17 s</dd>
+<dt>Proposed fix</dt><dd>Look for per-frame allocations (GC), synchronous loading or a spike-y script in this scene.</dd></dl>
+</article><article><h3><span class=sev style="background:#f9a825">minor</span> F012 No &#x27;hurt&#x27; sound on damage</h3>
+<p class=meta>sfx · verified · library 0:13</p>
+<dl><dt>Expected</dt><dd>a &#x27;hurt&#x27; sound within 1 s of every damage</dd><dt>Actual</dt><dd>5 of 5 damage events had none</dd>
+<dt>Proposed fix</dt><dd>Hook the damage handler to play &#x27;hurt&#x27; (and check the mixer bus is not muted).</dd></dl>
+</article><article><h3><span class=sev style="background:#f9a825">minor</span> F017 Spelling: &#x27;Opne&#x27; (did you mean one, open, ope?)</h3>
+<p class=meta>text · lead ·  </p>
+<dl><dt>Actual</dt><dd>&#x27;Opne&#x27; in &quot;Opne door&quot;</dd>
+<dt>Proposed fix</dt><dd>Correct the word, or add it to text.dictionary in the spec if it is intended.</dd></dl><ul><li>prompt: &quot;Opne door&quot;</li><li>key library.door</li></ul>
+</article><article><h3><span class=sev style="background:#f9a825">minor</span> F014 Text does not fit: &#x27;Credits and acknowledgements&#x27; on title</h3>
+<p class=meta>ui · verified · title 0:00</p>
+<dl><dt>Expected</dt><dd>text fits its box in every locale</dd><dt>Actual</dt><dd>the text overflows its box</dd>
+<dt>Proposed fix</dt><dd>Shorten the string, widen the box, or enable auto-size/wrap (check the longest locale).</dd></dl><ul><li>ui/title.json: btn_credits</li></ul>
+</article><article><h3><span class=sev style="background:#f9a825">minor</span> F003 Input &#x27;options&#x27; did nothing in title (1x)</h3>
+<p class=meta>ux · lead · title 0:00</p>
+<dl><dt>Expected</dt><dd>every press a player is invited to make has a visible response</dd><dt>Actual</dt><dd>the game reported the press as not consumed 1 time(s)</dd>
+<dt>Proposed fix</dt><dd>Either respond (sound, animation, message) or stop inviting the press here.</dd></dl>
+</article><article><h3><span class=sev style="background:#f9a825">minor</span> F019 Black screen for 4 s</h3>
+<p class=meta>visual · lead · library 0:08</p>
+<dl><dt>Expected</dt><dd>black only for short fades</dd><dt>Actual</dt><dd>the whole frame is black</dd>
+<dt>Proposed fix</dt><dd>If it is a load, show a loading screen or shorten it; if not, find what stops rendering.</dd></dl><ul><li>frames/f_000016_000008.00.png</li></ul>
+<img src="frames/f_000016_000008.00.png" alt=""></article>
+<h2>Review queue</h2><table><tr><th>Item</th><th>What</th><th>Verdict</th><th>Seen</th></tr><tr><td>s001</td><td><a href='sheets/s001.jpg'>hall strips</a></td><td>not looked at</td><td></td></tr><tr><td>s002</td><td><a href='sheets/s002.jpg'>library strips</a></td><td>not looked at</td><td></td></tr><tr><td>s003</td><td><a href='sheets/s003.jpg'>exit strips</a></td><td>not looked at</td><td></td></tr><tr><td>ui-hud</td><td><a href='shots/000001.00_ui-hud.png'>UI screen: hud</a></td><td>not looked at</td><td></td></tr><tr><td>ui-title</td><td><a href='shots/000000.00_ui-title.png'>UI screen: title</a></td><td>not looked at</td><td></td></tr><tr><td>script</td><td><a href='transcript.md'>Script as played (5 lines)</a></td><td>not looked at</td><td></td></tr></table></html>
