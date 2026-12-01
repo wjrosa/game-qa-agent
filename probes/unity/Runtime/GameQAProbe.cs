@@ -403,8 +403,19 @@ namespace GameQA
         // and this never completes; run QA builds with graphics.
         IEnumerator Screenshot(Client c, object id, int maxWidth)
         {
+            // A game that renders into its own target (an in-game recorder, a render scale) must step aside first, or
+            // the capture fails (Bernadette's video recorder, 1 Dec 2026). Any failure is an error reply, never silence.
+            int wait = 0;
+            try { wait = hooks.BeforeScreenshot(); } catch (Exception e) { Debug.LogWarning("[GQP] BeforeScreenshot: " + e.Message); }
+            for (int k = 0; k < wait; k++) yield return null;
             yield return new WaitForEndOfFrame();
-            Texture2D shot = ScreenCapture.CaptureScreenshotAsTexture();
+            Texture2D shot = null;
+            try { shot = ScreenCapture.CaptureScreenshotAsTexture(); } catch (Exception e) { Debug.LogWarning("[GQP] capture: " + e.Message); }
+            if (shot == null || shot.width < 2)
+            {
+                Reply(c, id, null, "internal", "screen capture failed (the game renders into another target; implement BeforeScreenshot)");
+                yield break;
+            }
             Texture2D outTex = shot;
             if (maxWidth > 0 && shot.width > maxWidth)
             {

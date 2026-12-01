@@ -36,6 +36,7 @@ class Session:
         self.coverage: dict[str, BeatCoverage] = {b.id: BeatCoverage(beat=b.id) for b in self.spec.beats()}
         self.last_state: dict = {}
         self.screens_seen: set[str] = set()
+        self.capture_failures: dict[str, int] = {}
         self.frame_count = 0
         self.recording = False
         self.started = time.time()
@@ -142,9 +143,16 @@ class Session:
         if not screen or screen in self.screens_seen:
             return
         self.screens_seen.add(screen)
-        shot = self.screenshot(f"ui-{screen}")
-        if self.link.can("dump_ui"):
-            ui = self.link.dump_ui()
+        try:
+            shot = self.screenshot(f"ui-{screen}")
+            ui = self.link.dump_ui() if self.link.can("dump_ui") else None
+        except Exception as e:      # a capture the game cannot give must not end the run: note it, retry next visit
+            self.capture_failures[screen] = self.capture_failures.get(screen, 0) + 1
+            if self.capture_failures[screen] < 3:      # retry on a later visit, but never let it slow every step
+                self.screens_seen.discard(screen)
+            self.log("capture_failed", screen=screen, error=str(e)[:300])
+            return
+        if ui is not None:
             (self.dir / "ui" / f"{_slug(screen)}.json").write_text(json.dumps(ui, indent=1, ensure_ascii=False), encoding="utf-8")
             self.log("ui_dump", screen=screen, shot=shot.relative_to(self.dir).as_posix(), file=f"ui/{_slug(screen)}.json")
 

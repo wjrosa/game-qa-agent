@@ -64,6 +64,10 @@ namespace GameQA
         /// <summary>Action kinds Act() handles, e.g. "press", "move", "goto", "interact". Listed in `hello`.</summary>
         public virtual IEnumerable<string> ActionKinds => new string[0];
 
+        /// <summary>Called before a screenshot; return how many frames to wait first. Games that render into their own
+        /// target (an in-game video recorder, a render-scale pass) step aside here, or the capture fails.</summary>
+        public virtual int BeforeScreenshot() => 0;
+
         internal List<string> Capabilities()
         {
             var caps = new List<string> { "act:wait", "event:frame_stats", "event:log", "event:scene_changed" };
