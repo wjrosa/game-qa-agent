@@ -142,12 +142,15 @@ def session_record(on: bool = True) -> str:
 
 
 @mcp.tool()
-def session_attach_video(path: str, offset_s: float = 0.0) -> str:
-    """Attach a recording of this run (with sound if possible). offset_s = game time at the video's first frame."""
+def session_attach_video(path: str, offset_s: float = 0.0, audio_path: str | None = None) -> str:
+    """Attach a recording of this run. offset_s = game time at the video's first frame. audio_path: a separate
+    sound recording (e.g. the Unity probe's -gqp-audio WAV), measured instead of the video's track."""
     s = _need_session()
     s.attach_video(path)
     s._write_meta(video_offset_s=offset_s)
-    return f"attached {path}"
+    if audio_path:
+        s.attach_audio(audio_path)
+    return f"attached {path}" + (f" and {audio_path}" if audio_path else "")
 
 
 @mcp.tool()

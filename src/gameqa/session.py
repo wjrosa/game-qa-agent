@@ -91,6 +91,11 @@ class Session:
         self.frame_count += 1
         (self.dir / "frames" / f"f_{self.frame_count:06d}_{t:09.2f}.png").write_bytes(png)
 
+    def attach_audio(self, path: str) -> None:
+        """A sound recording of the run (e.g. the Unity probe's -gqp-audio WAV); the audio lens prefers it to the video's track."""
+        self.log("audio", path=str(Path(path).resolve()))
+        self._write_meta(audio=str(Path(path).resolve()))
+
     def attach_video(self, path: str) -> None:
         self.log("video", path=str(Path(path).resolve()))
         self._write_meta(video=str(Path(path).resolve()))

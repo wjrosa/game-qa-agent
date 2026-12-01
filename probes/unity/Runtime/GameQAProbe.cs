@@ -1,7 +1,7 @@
-// Game QA Protocol (GQP v0) probe for Unity. DRAFT: written against the protocol, not yet compiled in a project.
+// Game QA Protocol (GQP v0) probe for Unity. First run in a real build (Bernadette, Unity 6000.4, Mono) on 1 Dec 2026.
 //
 // Starts only when the player was launched with -gqp (or env GQP=1), so it can ship in a build and stay inert.
-// Port: -gqp-port N or env GQP_PORT (default 47800). Endpoint: ws://localhost:47800/gqp/
+// Port: -gqp-port N or env GQP_PORT (default 47800). Endpoint: ws://127.0.0.1:47800/gqp (any path)
 //
 // Threads: sockets run on background tasks; every request is queued and handled on the main thread in Update(),
 // because Unity's API is main-thread only. Replies and events go out through one ordered send queue per client.
@@ -12,7 +12,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Net;
-using System.Net.WebSockets;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -71,7 +71,7 @@ namespace GameQA
 
         // ---- state -------------------------------------------------------------------------------------------
         int port;
-        HttpListener listener;
+        TcpListener listener;
         CancellationTokenSource cts;
         readonly Stopwatch clock = Stopwatch.StartNew();
         volatile int frame;
@@ -84,7 +84,9 @@ namespace GameQA
 
         sealed class Client
         {
-            public WebSocket Socket;
+            public TcpClient Tcp;
+            public NetworkStream Stream;
+            public readonly ConcurrentQueue<(int, byte[])> Control = new ConcurrentQueue<(int, byte[])>();
             public readonly BlockingCollection<string> Outbox = new BlockingCollection<string>(4096);
         }
 
@@ -100,52 +102,117 @@ namespace GameQA
             Debug.Log($"[GQP] probe listening on ws://localhost:{port}/gqp/");
         }
 
-        // http.sys (Windows .NET) needs a URL reservation for 127.0.0.1 without admin; "localhost" never does.
-        // Unity's Mono listener accepts both. Try both, fall back to localhost only.
-        HttpListener StartListener()
+        // A minimal RFC 6455 server on a plain TcpListener. Unity's Mono HttpListener answers every upgrade with
+        // IsWebSocketRequest == false (found on the first real build, 1 Dec 2026), and IL2CPP has no http.sys either;
+        // raw sockets work on every Unity backend. Loopback only: the probe is a test door, not a network service.
+        TcpListener StartListener()
         {
-            foreach (var hosts in new[] { new[] { "localhost", "127.0.0.1" }, new[] { "localhost" } })
+            try
             {
-                var l = new HttpListener();
-                foreach (var h in hosts) l.Prefixes.Add($"http://{h}:{port}/gqp/");
-                try { l.Start(); return l; }
-                catch (Exception e) { Debug.LogWarning($"[GQP] could not listen on {string.Join(",", hosts)}:{port}: {e.Message}"); l.Close(); }
+                var l = new TcpListener(IPAddress.Loopback, port);
+                l.Start();
+                return l;
             }
-            return null;
+            catch (Exception e) { Debug.LogWarning($"[GQP] could not listen on 127.0.0.1:{port}: {e.Message}"); return null; }
         }
 
         async Task AcceptLoop(CancellationToken ct)
         {
             while (!ct.IsCancellationRequested)
             {
-                HttpListenerContext ctx;
-                try { ctx = await listener.GetContextAsync(); }
+                TcpClient tcp;
+                try { tcp = await listener.AcceptTcpClientAsync(); }
                 catch { return; }   // listener stopped
-                if (!ctx.Request.IsWebSocketRequest) { ctx.Response.StatusCode = 426; ctx.Response.Close(); continue; }
-                try
+                _ = Task.Run(async () =>
                 {
-                    var wsCtx = await ctx.AcceptWebSocketAsync(null);
-                    var client = new Client { Socket = wsCtx.WebSocket };
-                    lock (clients) clients.Add(client);
-                    _ = Task.Run(() => SendLoop(client, ct));
-                    _ = Task.Run(() => ReceiveLoop(client, ct));
-                }
-                catch (Exception e) { Debug.LogWarning("[GQP] websocket accept failed: " + e.Message); }
+                    try
+                    {
+                        tcp.NoDelay = true;
+                        var stream = tcp.GetStream();
+                        if (!await Handshake(stream)) { tcp.Close(); return; }
+                        var client = new Client { Tcp = tcp, Stream = stream };
+                        lock (clients) clients.Add(client);
+                        _ = Task.Run(() => SendLoop(client, ct));
+                        await ReceiveLoop(client, ct);
+                    }
+                    catch (Exception e) { Debug.LogWarning("[GQP] websocket accept failed: " + e.Message); try { tcp.Close(); } catch { } }
+                });
             }
+        }
+
+        static async Task<bool> Handshake(NetworkStream s)
+        {
+            var head = new StringBuilder();
+            var one = new byte[1];
+            while (!head.ToString().EndsWith("\r\n\r\n"))
+            {
+                if (await s.ReadAsync(one, 0, 1) != 1 || head.Length > 16384) return false;
+                head.Append((char)one[0]);
+            }
+            string key = null;
+            foreach (var line in head.ToString().Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                int colon = line.IndexOf(':');
+                if (colon > 0 && line.Substring(0, colon).Trim().Equals("Sec-WebSocket-Key", StringComparison.OrdinalIgnoreCase))
+                    key = line.Substring(colon + 1).Trim();
+            }
+            if (key == null)
+            {
+                var no = Encoding.ASCII.GetBytes("HTTP/1.1 426 Upgrade Required\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                await s.WriteAsync(no, 0, no.Length);
+                return false;
+            }
+            string accept;
+            using (var sha = System.Security.Cryptography.SHA1.Create())
+                accept = Convert.ToBase64String(sha.ComputeHash(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+            var ok = Encoding.ASCII.GetBytes("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+                                             "Sec-WebSocket-Accept: " + accept + "\r\n\r\n");
+            await s.WriteAsync(ok, 0, ok.Length);
+            return true;
+        }
+
+        static async Task<bool> ReadExactly(NetworkStream s, byte[] buf, int count)
+        {
+            int got = 0;
+            while (got < count)
+            {
+                int n = await s.ReadAsync(buf, got, count - got);
+                if (n <= 0) return false;
+                got += n;
+            }
+            return true;
         }
 
         async Task ReceiveLoop(Client c, CancellationToken ct)
         {
-            var buf = new byte[64 * 1024];
+            var hdr = new byte[14];
             var msg = new List<byte>();
             try
             {
-                while (c.Socket.State == WebSocketState.Open && !ct.IsCancellationRequested)
+                while (!ct.IsCancellationRequested)
                 {
-                    var r = await c.Socket.ReceiveAsync(new ArraySegment<byte>(buf), ct);
-                    if (r.MessageType == WebSocketMessageType.Close) break;
-                    msg.AddRange(new ArraySegment<byte>(buf, 0, r.Count));
-                    if (!r.EndOfMessage) continue;
+                    if (!await ReadExactly(c.Stream, hdr, 2)) break;
+                    bool fin = (hdr[0] & 0x80) != 0;
+                    int opcode = hdr[0] & 0x0F;
+                    bool masked = (hdr[1] & 0x80) != 0;
+                    long len = hdr[1] & 0x7F;
+                    if (len == 126) { if (!await ReadExactly(c.Stream, hdr, 2)) break; len = (hdr[0] << 8) | hdr[1]; }
+                    else if (len == 127)
+                    {
+                        if (!await ReadExactly(c.Stream, hdr, 8)) break;
+                        len = 0; for (int k = 0; k < 8; k++) len = (len << 8) | hdr[k];
+                    }
+                    if (len > 64 * 1024 * 1024) break;           // a request is a few hundred bytes; this is garbage
+                    var mask = new byte[4];
+                    if (masked && !await ReadExactly(c.Stream, mask, 4)) break;
+                    var payload = new byte[len];
+                    if (len > 0 && !await ReadExactly(c.Stream, payload, (int)len)) break;
+                    if (masked) for (int k = 0; k < payload.Length; k++) payload[k] ^= mask[k & 3];
+                    if (opcode == 8) break;                                   // close
+                    if (opcode == 9) { c.Control.Enqueue((10, payload)); c.Outbox.TryAdd(null); continue; }   // ping -> pong
+                    if (opcode == 10) continue;                               // pong
+                    msg.AddRange(payload);
+                    if (!fin) continue;
                     string text = Encoding.UTF8.GetString(msg.ToArray());
                     msg.Clear();
                     try
@@ -159,14 +226,25 @@ namespace GameQA
             finally { Drop(c); }
         }
 
+        static async Task WriteFrame(NetworkStream s, int opcode, byte[] data)
+        {
+            var head = new List<byte> { (byte)(0x80 | opcode) };
+            if (data.Length < 126) head.Add((byte)data.Length);
+            else if (data.Length <= 0xFFFF) { head.Add(126); head.Add((byte)(data.Length >> 8)); head.Add((byte)data.Length); }
+            else { head.Add(127); for (int k = 7; k >= 0; k--) head.Add((byte)((long)data.Length >> (8 * k))); }
+            var h = head.ToArray();
+            await s.WriteAsync(h, 0, h.Length);
+            await s.WriteAsync(data, 0, data.Length);
+        }
+
         async Task SendLoop(Client c, CancellationToken ct)
         {
             try
             {
                 foreach (var text in c.Outbox.GetConsumingEnumerable(ct))
                 {
-                    var bytes = Encoding.UTF8.GetBytes(text);
-                    await c.Socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
+                    while (c.Control.TryDequeue(out var ctl)) await WriteFrame(c.Stream, ctl.Item1, ctl.Item2);
+                    if (text != null) await WriteFrame(c.Stream, 1, Encoding.UTF8.GetBytes(text));
                 }
             }
             catch { Drop(c); }
@@ -176,6 +254,7 @@ namespace GameQA
         {
             lock (clients) clients.Remove(c);
             c.Outbox.CompleteAdding();
+            try { c.Tcp?.Close(); } catch { }
         }
 
         void Send(Client c, Obj msg)
@@ -293,23 +372,29 @@ namespace GameQA
             else Reply(c, id, new Obj { ["ok"] = r.Accepted, ["detail"] = r.Reason });
         }
 
-        // A hook that throws must not kill the reply: the agent would wait forever.
+        // A hook that throws must not kill the reply: the agent would wait forever. Nested coroutines (an action that
+        // yields another, e.g. choose -> press) are stepped here too: Unity would run a yielded IEnumerator as its own
+        // coroutine, outside this try, and its exception would again lose the reply (first real build, 1 Dec 2026).
         static IEnumerator RunSafely(IEnumerator inner, GqpActResult r)
         {
-            while (true)
+            var stack = new Stack<IEnumerator>();
+            stack.Push(inner);
+            while (stack.Count > 0)
             {
                 object current;
                 try
                 {
-                    if (!inner.MoveNext()) yield break;
-                    current = inner.Current;
+                    if (!stack.Peek().MoveNext()) { stack.Pop(); continue; }
+                    current = stack.Peek().Current;
                 }
                 catch (Exception e)
                 {
                     r.Accepted = false;
                     r.Reason = "hook threw " + e.GetType().Name + ": " + e.Message;
+                    Debug.LogWarning("[GQP] " + r.Reason + " | " + e.StackTrace);
                     yield break;
                 }
+                if (current is IEnumerator nested) { stack.Push(nested); continue; }
                 yield return current;
             }
         }

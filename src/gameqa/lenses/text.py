@@ -37,15 +37,40 @@ def collect(ctx: Context) -> list[dict]:
             put(s.get("text"), s.get("context") or "dump", key=s.get("key"), locale=s.get("locale"))
     else:
         ctx.not_covered.append("text: no full string dump (dump_text); only strings shown during this run were checked")
+    # strings shown during play are in the language the game was running in (state "language", when the probe says)
+    langs = [(s.get("t") or 0, s.get("language")) for s in ctx.states if s.get("language")]
+
+    def lang_at(t):
+        cur = None
+        for lt, lang in langs:
+            if t is not None and lt > t:
+                break
+            cur = lang
+        return cur
+
     for e in ctx.events:
         if e.get("event") == "dialogue":
-            put(e["data"].get("text"), f"dialogue {e['data'].get('speaker')}", e["t"])
+            put(e["data"].get("text"), f"dialogue {e['data'].get('speaker')}", e["t"], locale=lang_at(e["t"]))
         elif e.get("event") == "text_shown":
-            put(e["data"].get("text"), e["data"].get("where", "screen"), e["t"], e["data"].get("key"))
+            put(e["data"].get("text"), e["data"].get("where", "screen"), e["t"], e["data"].get("key"), lang_at(e["t"]))
     for s in ctx.states:
         for it in s.get("interactables") or []:
-            put(it.get("prompt"), f"prompt on {it.get('id')}", s.get("t"))
+            put(it.get("prompt"), f"prompt on {it.get('id')}", s.get("t"), locale=s.get("language"))
     return list(seen.values())
+
+
+SPELL_LANGS = ("en", "es", "fr", "pt", "de", "it", "ru", "ar", "eu", "lv", "nl")   # dictionaries pyspellchecker ships
+
+
+def _checker(cache: dict, locale: str | None, default: str):
+    code = (locale or default or "en").lower().split("-")[0].split("_")[0]
+    if code not in cache:
+        try:
+            from spellchecker import SpellChecker
+            cache[code] = SpellChecker(language=code) if code in SPELL_LANGS else None
+        except Exception:   # optional at runtime; the report says spelling was not checked
+            cache[code] = None
+    return cache[code], code
 
 
 def text(ctx: Context) -> None:
@@ -55,13 +80,8 @@ def text(ctx: Context) -> None:
     allowed = {w.lower() for w in rules.dictionary} | set(glossary)
     for g in rules.glossary:
         allowed |= {w.lower() for w in WORD.findall(g)}
-    try:
-        from spellchecker import SpellChecker
-        sc = SpellChecker() if "en" in rules.locales else None
-    except Exception:   # the package is optional at runtime; say so instead of failing the whole analysis
-        sc = None
-    if sc is None:
-        ctx.not_covered.append("spelling: no English dictionary (pyspellchecker) or the game is not in English")
+    checkers: dict = {}
+    default_lang = (rules.locales or ["en"])[0]
 
     for s in strings:
         txt, base = s["text"], dict(t=s["t"], evidence=[f"{s['where']}: \"{s['text']}\""] + ([f"key {s['key']}"] if s.get("key") else []))
@@ -95,13 +115,16 @@ def text(ctx: Context) -> None:
                         status="lead", key=f"gloss-{lw}", expected=f"glossary spelling '{near[0]}'",
                         actual=f"'{w}' in \"{txt[:60]}\"", fix=f"Replace '{w}' with '{near[0]}'.", confidence=0.8, **base)
                 continue
-            english = (s.get("locale") or "en").lower().startswith("en")
-            if sc is not None and english and lw not in sc and (not w[0].isupper() or sentence_start):
+            sc, code = _checker(checkers, s.get("locale"), default_lang)
+            if sc is not None and lw not in sc and (not w[0].isupper() or sentence_start):
                 guesses = sorted(sc.candidates(lw) or [], key=lambda c: -sc.word_usage_frequency(c))[:3]
-                ctx.add("text", area="text", title=f"Spelling: '{w}'" + (f" (did you mean {', '.join(guesses)}?)" if guesses else ""),
+                ctx.add("text", area="text", title=f"Spelling ({code}): '{w}'" + (f" (did you mean {', '.join(guesses)}?)" if guesses else ""),
                         severity="minor", status="lead", key=f"spell-{lw}", actual=f"'{w}' in \"{txt[:60]}\"",
                         fix="Correct the word, or add it to text.dictionary in the spec if it is intended.",
                         confidence=0.7, **base)
+    missing = sorted(c for c, v in checkers.items() if v is None)
+    if missing:
+        ctx.not_covered.append(f"spelling: no dictionary for {', '.join(missing)}; those strings were not spell-checked")
 
 
 def narrative(ctx: Context) -> None:

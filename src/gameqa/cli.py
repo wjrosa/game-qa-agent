@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("spec-template", help="print a Game Spec template")
     p = sub.add_parser("play", help="connect, record, play a route, end, analyze and report in one go")
     p.add_argument("--target", default="sim"); p.add_argument("--spec"); p.add_argument("--route", required=True)
-    p.add_argument("--runs", default="runs"); p.add_argument("--name"); p.add_argument("--video", help="recording to attach")
+    p.add_argument("--runs", default="runs"); p.add_argument("--name"); p.add_argument("--video", help="recording to attach"); p.add_argument("--audio", help="sound recording to attach")
     p.add_argument("--video-offset", type=float, default=0.0); p.add_argument("--max-minutes", type=float)
     p = sub.add_parser("run", help="EXPERIMENTAL: unattended session through Claude Code headless")
     p.add_argument("--target", default="sim"); p.add_argument("--spec", required=True)
@@ -165,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
         if a.video:
             s.attach_video(a.video)
             s._write_meta(video_offset_s=a.video_offset)
+        if a.audio:
+            s.attach_audio(a.audio)
         run = s.end()
         link.close()
         r = full(run)["report"]

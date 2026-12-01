@@ -8,7 +8,7 @@ game is launched for QA (`--gqp`, `GQP=1`, or `?gqp` in a page URL), so it can s
 | Probe | Path | Transport | Status |
 |---|---|---|---|
 | Web (HTML5: Construct, Phaser, PixiJS, canvas) | [`web/gqp-probe.js`](web/gqp-probe.js) | reverse: the page connects to `ws://127.0.0.1:47801/gqp-reverse` | **tested**: full demo playthrough in headless Chrome (2026-12-01) |
-| Unity 2021.3+ | [`unity/`](unity) (UPM package `com.gameqa.probe`) | `ws://localhost:47800/gqp/` | **DRAFT**: compiles against stand-in UnityEngine types; never built or run in a Unity project |
+| Unity 2021.3+ | [`unity/`](unity) (UPM package `com.gameqa.probe`) | `ws://127.0.0.1:47800/gqp` | **tested** in a real build (Bernadette and the Demon Circus, Unity 6000.4, Mono, 1 Dec 2026): hello, state, dumps, screenshots, events, pad input, New Game from the title |
 | Godot 4 | [`godot/addons/gameqa_probe/`](godot/addons/gameqa_probe) | `ws://127.0.0.1:47800/gqp` | **DRAFT**: never parsed or run by Godot |
 
 Do not trust a DRAFT probe until `gameqa probe-check` passes against a real game build.
@@ -69,10 +69,11 @@ Run it: `python -m http.server -d probes 8000`, start an agent listening on 4780
    logs and screenshots.
 
 `Act` must drive the real input path: with the Input System, queue device state
-(`InputSystem.QueueStateEvent`) rather than calling the method behind a button. Open questions to settle on the
-first real build: whether the target's Mono/IL2CPP `HttpListener` supports `AcceptWebSocketAsync` (the transport is
-isolated in `StartListener`/`AcceptLoop` if it has to be swapped), and that `-batchmode -nographics` cannot take
-screenshots (no frame ends).
+(`InputSystem.QueueStateEvent`) rather than calling the method behind a button. Settled on the first real build: Unity's Mono `HttpListener` never upgrades to WebSocket, so the probe runs its own
+small RFC 6455 server on a `TcpListener` (loopback only). `-batchmode -nographics` cannot take screenshots (no frame
+ends). Games whose keyboard goes through the old Input Manager cannot be driven by virtual keys: drive a virtual
+`Gamepad` through the Input System instead (the Bernadette hooks do). `-gqp-audio <file.wav>` records the final mix
+from inside the engine (`GqpAudioTap`), so a muted run can still be measured.
 
 ## Godot
 

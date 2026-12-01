@@ -16,7 +16,7 @@ CAUGHT_BY = {
     "options_button_no_action": "Button 'Options'",
     "credits_text_overflow": "Text does not fit",
     "tiny_footnote_font": "11 px text",
-    "prompt_typo_opne": "Spelling: 'Opne'",
+    "prompt_typo_opne": "Spelling (en): 'Opne'",
     "glossary_drift_tamsen": "'Tamsen' looks like a misspelling of 'Tamsin'",
     "placeholder_coins": "{0} coins",
     "rat_hits_from_far": "hits the player from",
