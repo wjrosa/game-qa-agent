@@ -70,8 +70,10 @@ Lens = Callable[[Context], None]
 
 
 def registry() -> dict[str, Lens]:
+    from .. import route
     from . import audio, text, timeline, ui, visual
     return {
+        "route": route.route_findings,
         "stability": timeline.stability,
         "progression": timeline.progression,
         "mechanics": timeline.mechanics,

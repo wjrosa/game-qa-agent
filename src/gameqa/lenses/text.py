@@ -27,14 +27,14 @@ def collect(ctx: Context) -> list[dict]:
     """Every string: shipped (dump_text) and shown (dialogue, text_shown, prompts, widgets), one entry per text."""
     seen: dict[str, dict] = {}
 
-    def put(text, where, t=None, key=None):
+    def put(text, where, t=None, key=None, locale=None):
         if text and text not in seen:
-            seen[text] = {"text": text, "where": where, "t": t, "key": key}
+            seen[text] = {"text": text, "where": where, "t": t, "key": key, "locale": locale}
 
     dump = ctx.run / "text_dump.json"
     if dump.exists():
         for s in json.loads(dump.read_text(encoding="utf-8")):
-            put(s.get("text"), s.get("context") or "dump", key=s.get("key"))
+            put(s.get("text"), s.get("context") or "dump", key=s.get("key"), locale=s.get("locale"))
     else:
         ctx.not_covered.append("text: no full string dump (dump_text); only strings shown during this run were checked")
     for e in ctx.events:
@@ -95,7 +95,8 @@ def text(ctx: Context) -> None:
                         status="lead", key=f"gloss-{lw}", expected=f"glossary spelling '{near[0]}'",
                         actual=f"'{w}' in \"{txt[:60]}\"", fix=f"Replace '{w}' with '{near[0]}'.", confidence=0.8, **base)
                 continue
-            if sc is not None and lw not in sc and (not w[0].isupper() or sentence_start):
+            english = (s.get("locale") or "en").lower().startswith("en")
+            if sc is not None and english and lw not in sc and (not w[0].isupper() or sentence_start):
                 guesses = sorted(sc.candidates(lw) or [], key=lambda c: -sc.word_usage_frequency(c))[:3]
                 ctx.add("text", area="text", title=f"Spelling: '{w}'" + (f" (did you mean {', '.join(guesses)}?)" if guesses else ""),
                         severity="minor", status="lead", key=f"spell-{lw}", actual=f"'{w}' in \"{txt[:60]}\"",

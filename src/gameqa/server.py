@@ -174,6 +174,17 @@ def session_end() -> dict:
     return {"run": str(d)}
 
 
+@mcp.tool()
+def route_play(path: str, stop_on_fail: bool = False, max_minutes: float | None = None) -> dict:
+    """Play a route file (JSON/YAML: do/cheat/wait/until/expect/beat/note/shot steps) on the running session.
+    Use it for the long scripted stretches of a full run; take over with game_act wherever judgement is needed."""
+    from . import route
+    lines: list[str] = []
+    res = route.play(_need_session(), route.load(path), stop_on_fail, max_minutes, log=lines.append)
+    res["log_tail"] = lines[-30:]
+    return res
+
+
 # ---------------------------------------------------------------- analysis and review
 @mcp.tool()
 def analyze(run_dir: str | None = None, lenses: list[str] | None = None, spec_path: str | None = None) -> dict:

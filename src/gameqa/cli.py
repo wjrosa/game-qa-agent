@@ -112,6 +112,10 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("probe-check", help="check a game's GQP probe (ws://... or reverse://host:port)")
     p.add_argument("target")
     sub.add_parser("spec-template", help="print a Game Spec template")
+    p = sub.add_parser("play", help="connect, record, play a route, end, analyze and report in one go")
+    p.add_argument("--target", default="sim"); p.add_argument("--spec"); p.add_argument("--route", required=True)
+    p.add_argument("--runs", default="runs"); p.add_argument("--name"); p.add_argument("--video", help="recording to attach")
+    p.add_argument("--video-offset", type=float, default=0.0); p.add_argument("--max-minutes", type=float)
     p = sub.add_parser("run", help="EXPERIMENTAL: unattended session through Claude Code headless")
     p.add_argument("--target", default="sim"); p.add_argument("--spec", required=True)
     p.add_argument("--runs", default="runs"); p.add_argument("--focus", default=""); p.add_argument("--model")
@@ -147,6 +151,24 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "spec-template":
         from .spec import TEMPLATE
         sys.stdout.write(TEMPLATE)
+        return 0
+    if a.cmd == "play":
+        from . import route
+        from .link import open_link
+        from .pipeline import full
+        from .session import Session
+        link = open_link(a.target)
+        s = Session(link, a.spec, Path(a.runs), a.name)
+        print(s.record(True))
+        res = route.play(s, route.load(a.route), max_minutes=a.max_minutes)
+        print(json.dumps({k: v for k, v in res.items() if k != "steps"}, indent=1)[:3000])
+        if a.video:
+            s.attach_video(a.video)
+            s._write_meta(video_offset_s=a.video_offset)
+        run = s.end()
+        link.close()
+        r = full(run)["report"]
+        print(f"{r['verdict']}: {r['verified']} verified, {r['leads']} leads, {r['unreviewed']} to look at -> {r['report']}")
         return 0
     if a.cmd == "run":
         return _run_headless(a)

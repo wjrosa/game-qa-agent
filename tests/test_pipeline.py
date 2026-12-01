@@ -119,3 +119,23 @@ def test_probe_link_over_websocket():
     finally:
         link.close()
         stop.set()
+
+
+def test_route_plays_the_sim_and_flags_a_missed_expectation(tmp_path):
+    from gameqa import route
+    r = {"name": "sim", "steps": [
+        {"beat": "title"}, {"do": [{"kind": "press", "control": "confirm"}]},
+        {"until": {"input_mode": "gameplay"}, "timeout": 10},
+        {"beat": "hall"}, {"do": [{"kind": "interact", "target": "hall_door"}]}, {"wait": 4},
+        {"beat": "library"}, {"do": [{"kind": "interact", "target": "rat"}, {"kind": "interact", "target": "rat"}]},
+        {"do": [{"kind": "interact", "target": "desk_drawer"}]},
+        {"expect": {"items": ["key"]}},
+        {"expect": {"flags": ["never_set"]}},
+        {"shot": "library"}]}
+    s = Session(SimLink(), str(demo.EXAMPLE_SPEC), runs_root=tmp_path, name="route")
+    res = route.play(s, r, log=lambda *_: None)
+    assert [f["missing"] for f in res["failed"]] == [["flag never_set"]]
+    s.end()
+    analyze(s.dir)
+    titles = [f.title for f in findings.load(s.dir)]
+    assert any("never_set" in t for t in titles), titles
